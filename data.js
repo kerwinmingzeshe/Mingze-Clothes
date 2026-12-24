@@ -6,24 +6,37 @@
   // warm: 保暖分   form: 0 运动 1 休闲 2 正式   area: 在整套里的配色面积
   W.TYPES = {
     tee:        { label: '短袖',       slot: 'base',   warm: 0.5, form: 0.8, area: 3 },
+    polo:       { label: '短袖 Polo',  slot: 'base',   warm: 0.5, form: 1.2, area: 3 },
+    tank:       { label: '背心',       slot: 'base',   warm: 0.3, form: 0.2, area: 2 },
+    shortshirt: { label: '短袖衬衫',   slot: 'base',   warm: 0.5, form: 1.1, area: 3 },
+    longpolo:   { label: '长袖 Polo',  slot: 'base',   warm: 1,   form: 1.2, area: 3 },
     longtee:    { label: '长袖 T',     slot: 'base',   warm: 1,   form: 0.9, area: 3 },
     shirt:      { label: '衬衫',       slot: 'base',   warm: 1,   form: 1.7, area: 3 },
     dress:      { label: '连衣裙',     slot: 'base',   warm: 1,   form: 1.4, area: 5, full: true },
     thinhoodie: { label: '薄卫衣',     slot: 'mid',    warm: 1.5, form: 0.7, area: 3 },
     hoodie:     { label: '运动卫衣',   slot: 'mid',    warm: 2,   form: 0.3, area: 3 },
+    ziphoodie:  { label: '拉链连帽衫', slot: 'mid',    warm: 2,   form: 0.6, area: 3 },
+    zip:        { label: '拉链衫',     slot: 'mid',    warm: 1.5, form: 0.8, area: 3 },
+    halfzip:    { label: '1/4 拉链卫衣', slot: 'mid',  warm: 2,   form: 0.9, area: 3 },
+    cardigan:   { label: '开衫',       slot: 'mid',    warm: 1.5, form: 1.3, area: 3 },
     knit:       { label: '毛衣',       slot: 'mid',    warm: 2,   form: 1.4, area: 3 },
     jacket:     { label: '夹克',       slot: 'outer',  warm: 1.5, form: 1,   area: 3 },
+    shell:      { label: '冲锋衣/风衣', slot: 'outer', warm: 1.5, form: 0.7, area: 3 },
+    gilet:      { label: '羽绒/棉背心', slot: 'outer', warm: 1.5, form: 0.8, area: 3 },
     blazer:     { label: '西装外套',   slot: 'outer',  warm: 1.5, form: 2,   area: 3 },
     lightpuffer:{ label: '薄羽绒服',   slot: 'outer',  warm: 2.5, form: 0.8, area: 3 },
     coat:       { label: '大衣',       slot: 'outer',  warm: 3,   form: 1.7, area: 4 },
     puffer:     { label: '厚羽绒服',   slot: 'outer',  warm: 4,   form: 0.8, area: 4 },
+    longpuffer: { label: '长款羽绒服', slot: 'outer',  warm: 4.5, form: 0.8, area: 4 },
     jeans:      { label: '牛仔裤',     slot: 'bottom', warm: 1,   form: 1,   area: 3 },
+    chinos:     { label: '休闲长裤',   slot: 'bottom', warm: 1,   form: 1.1, area: 3 },
     trousers:   { label: '西裤',       slot: 'bottom', warm: 1,   form: 1.8, area: 3 },
     sweatpants: { label: '运动长裤',   slot: 'bottom', warm: 1,   form: 0.2, area: 3 },
     shorts:     { label: '短裤',       slot: 'bottom', warm: 0,   form: 0.5, area: 2 },
     skirt:      { label: '半身裙',     slot: 'bottom', warm: 0.5, form: 1.3, area: 3 },
-    longjohns:  { label: '秋裤',       slot: 'inner',  warm: 1,   form: 1,   area: 0 },
+    longjohns:  { label: '秋裤',       slot: 'inner',  warm: 1,   form: 1,   area: 0, hide: true },
     sneakers:   { label: '运动鞋',     slot: 'shoes',  warm: 0,   form: 0.6, area: 1 },
+    slides:     { label: '拖鞋/凉鞋',  slot: 'shoes',  warm: 0,   form: 0.5, area: 1 },
     leather:    { label: '皮鞋',       slot: 'shoes',  warm: 0,   form: 2,   area: 1 },
     boots:      { label: '靴子',       slot: 'shoes',  warm: 0,   form: 1.2, area: 1 },
     headphones: { label: '耳机',       slot: 'acc',    warm: 0,   form: 0.8, area: 0.5, at: 'ear' },
@@ -35,6 +48,8 @@
     backpack:   { label: '双肩包',     slot: 'acc',    warm: 0,   form: 0.6, area: 0.8, at: 'bag' },
     watch:      { label: '手表',       slot: 'acc',    warm: 0,   form: 1.4, area: 0.2, at: 'wrist' },
     glasses:    { label: '眼镜',       slot: 'acc',    warm: 0,   form: 1.2, area: 0.2, at: 'eye' },
+    belt:       { label: '腰带',       slot: 'acc',    warm: 0,   form: 1.3, area: 0.15, at: 'waist', hide: true },
+    socks:      { label: '袜子',       slot: 'acc',    warm: 0,   form: 1,   area: 0.15, at: 'sock' },
     cap:        { label: '棒球帽',     slot: 'acc',    warm: 0,   form: 0.4, area: 0.6, at: 'hat' },
   };
   W.GROUPS = [
@@ -47,9 +62,9 @@
 
   W.SWATCHES = [
     ['白', '#f7f7f5'], ['米白', '#ece3d0'], ['浅灰', '#c3c5c8'], ['灰', '#85888c'], ['深灰', '#4a4c50'], ['黑', '#1b1b1d'],
-    ['藏青', '#23304d'], ['牛仔蓝', '#4c6a92'], ['雾蓝', '#8fabc4'], ['天蓝', '#5aa7d6'], ['蓝', '#2458b8'], ['墨绿', '#264a3c'],
-    ['军绿', '#5d6447'], ['绿', '#4a9a62'], ['驼', '#b98f5e'], ['卡其', '#c0ab82'], ['棕', '#6b4630'], ['芥末黄', '#d0a02f'],
-    ['黄', '#f2c81b'], ['橙', '#e0762f'], ['红', '#c52b2f'], ['酒红', '#6f2233'], ['粉', '#e3aab5'], ['紫', '#7d68a8'], ['深紫', '#43294a'], ['银', '#c9ccd1'], ['金', '#c9a13b'],
+    ['藏青', '#23304d'], ['牛仔蓝', '#4c6a92'], ['雾蓝', '#8fabc4'], ['浅蓝', '#abcae3'], ['天蓝', '#5aa7d6'], ['蓝', '#2458b8'], ['深蓝', '#2a4474'], ['墨绿', '#264a3c'],
+    ['军绿', '#5d6447'], ['橄榄绿', '#77763f'], ['绿', '#4a9a62'], ['驼', '#b98f5e'], ['卡其', '#c0ab82'], ['棕', '#6b4630'], ['芥末黄', '#d0a02f'],
+    ['黄', '#f2c81b'], ['橙', '#e0762f'], ['红', '#c52b2f'], ['酒红', '#6f2233'], ['粉', '#e3aab5'], ['淡紫', '#bcadd6'], ['紫', '#7d68a8'], ['深紫', '#43294a'], ['银', '#c9ccd1'], ['金', '#c9a13b'],
   ];
 
   // 作品色值为肉眼近似，不是官方色卡

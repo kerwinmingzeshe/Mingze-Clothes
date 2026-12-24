@@ -94,7 +94,7 @@
     const p = D.profile, need = W.need(temp(), p.offset), key = need + p.insp + p.occasion;
     if (S.memo?.key === key) return S.memo;
     const avoid = [1, 2].flatMap(n => log(shift(today(), -n)).outfit).filter(i => D.by[i] && ['base', 'mid'].includes(T[D.by[i].type].slot));
-    return S.memo = { key, need, sug: W.suggest(D.items, { need, insp: p.insp, occasion: p.occasion, avoid }) };
+    return S.memo = { key, need, sug: W.suggest(D.items, { seed: today(), need, insp: p.insp, occasion: p.occasion, avoid }) };
   }
   const chosen = () => { const o = log(today()).outfit; return o.length && !S.cur && !S.browse ? o : null; };
   function outfit() {
@@ -161,7 +161,7 @@
       <div class="say more">
         <div class="chips" role="group" aria-label="场合">${W.OCCASIONS.map(o => `<button class="chip" data-act="occ" data-v="${o[0]}" aria-pressed="${p.occasion === o[0]}">${o[1]}</button>`).join('')}</div>
         <div class="warm" role="img" aria-label="保暖分 ${n1(w)}，需要 ${n1(need)}"><div class="track"><div class="segs" style="width:${w / max * 100}%">${segs.map(i => `<i style="flex:${i.warm};background:${i.color};color:${W.lab(i.color).L > .6 ? '#1d1d1f' : '#fff'}" title="${esc(i.name)}">${i.warm / max > .11 ? n1(i.warm) : ''}</i>`).join('')}</div><div class="need ${need / max > .75 ? 'end' : ''}" style="left:${need / max * 100}%"><span>需要 ${n1(need)}</span></div></div></div>
-        <div class="list">${list.map(i => `<div class="row">${pic(i)}<div><b>${esc(i.name)}</b><span class="sm mut"><span>${sw(i.color)}${W.colorName(i.color)}</span>${i.warm ? `<span>保暖 ${n1(i.warm)}</span>` : ''}${i.brand ? `<span>${esc(i.brand)}</span>` : ''}${T[i.type].slot === 'inner' ? '<span>穿在里面，图上看不到</span>' : ''}${i.link ? `<a href="${esc(i.link)}" target="_blank" rel="noopener">商品链接</a>` : ''}</span></div><button class="act" data-act="swap" data-id="${i.id}" aria-label="更换${esc(i.name)}">更换</button></div>`).join('')}</div>
+        <div class="list">${list.map(i => `<div class="row">${pic(i)}<div><b>${esc(i.name)}</b><span class="sm mut"><span>${sw(i.color)}${W.colorName(i.color)}</span>${i.warm ? `<span>保暖 ${n1(i.warm)}</span>` : ''}${i.brand ? `<span>${esc(i.brand)}</span>` : ''}${T[i.type].hide ? '<span>图上看不到</span>' : ''}${i.link ? `<a href="${esc(i.link)}" target="_blank" rel="noopener">商品链接</a>` : ''}</span></div><button class="act" data-act="swap" data-id="${i.id}" aria-label="更换${esc(i.name)}">更换</button></div>`).join('')}</div>
         <div class="btns">${btn('addto', '再加一件或配饰', 'g')}</div>
       </div></div>
       <div class="two">${sampler ? `<section class="tile"><h3>今天有特别的安排？</h3><p>告诉 Claude 要去哪、想穿成什么感觉，它会从干净的衣服里挑。</p><textarea id="ask" placeholder="例如：下午见客户，晚上和朋友吃饭，想用上那件毛衣">${esc(S.ask)}</textarea><div class="btns">${btn('ask', S.busy === 'ask' ? '正在搭配…' : '让 Claude 搭一套', '', S.busy ? 'disabled' : '')}</div>${S.aiText ? `<div class="ai">${esc(S.aiText)}</div>` : ''}<p class="sm mut">会使用你的 Claude 用量。</p></section>`
@@ -242,13 +242,14 @@
       <div class="ff"><div class="f"><label for="e-type">类型</label><select id="e-type">${W.GROUPS.map(g => `<optgroup label="${g[1]}">${Object.entries(T).filter(([, t]) => g[2](t)).map(([k, t]) => `<option value="${k}" ${k === ed.type ? 'selected' : ''}>${t.label}</option>`).join('')}</optgroup>`).join('')}</select></div>
       <div class="f"><label for="e-warm">保暖分（0 到 6）</label><input type="number" id="e-warm" inputmode="decimal" step="0.5" min="0" max="6" value="${ed.warm}"></div></div>
       <div class="f"><span>颜色：<b id="cn">${W.colorName(ed.color)}</b></span><div class="sws" id="sws">${W.SWATCHES.map(s => `<button data-act="col" data-v="${s[1]}" style="background:${s[1]}" aria-label="${s[0]}" aria-pressed="${s[1] === ed.color}"></button>`).join('')}<label aria-label="自定义颜色"><input type="color" id="e-col" value="${ed.color}"></label></div></div>
+      <div class="ff"><div class="f"><label for="e-pat">花纹</label><select id="e-pat">${[['', '纯色'], ['stripe', '条纹'], ['check', '格纹']].map(o => `<option value="${o[0]}" ${ed.pat === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></div><div class="f" id="c2" ${ed.pat ? '' : 'hidden'}><label for="e-col2">花纹颜色</label><input type="color" id="e-col2" value="${ed.color2 || '#f7f7f5'}" style="width:100%;height:46px;padding:4px;border-radius:12px;border:1px solid var(--line);background:var(--tile2)"></div></div>
       <div class="ff"><div class="f"><label for="e-qty">有几件</label><input type="number" id="e-qty" inputmode="numeric" min="1" max="30" value="${ed.qty}"></div><div class="f"><label for="e-dirty">其中待洗</label><input type="number" id="e-dirty" inputmode="numeric" min="0" max="30" value="${ed.dirty}"></div></div>
       <div class="f"><label for="e-link">商品链接（可不填）</label><input type="url" id="e-link" inputmode="url" value="${esc(ed.link)}" placeholder="https://"></div>
       <div class="f"><label for="e-brand">品牌（可不填）</label><input type="text" id="e-brand" maxlength="40" value="${esc(ed.brand)}"></div>
       <p id="err" class="danger" role="alert" hidden></p><div class="btns">${btn('save', '保存')}${isNew ? '' : btn('del', '删除', 't danger')}${ed.photo ? btn('nophoto', '去掉照片', 't') : ''}</div>`);
     ed.isNew = isNew;
   }
-  const newItem = (x = {}) => ({ id: 'item-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), type: 'tee', name: '', color: '#f7f7f5', brand: '', link: '', qty: 1, dirty: 0, wears: 0, last: '', warm: T[x.type || 'tee'].warm, photo: '', ...x });
+  const newItem = (x = {}) => ({ id: 'item-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), type: 'tee', name: '', color: '#f7f7f5', brand: '', link: '', qty: 1, dirty: 0, wears: 0, last: '', pat: '', color2: '', warm: T[x.type || 'tee'].warm, photo: '', ...x });
   const pvw = () => { $('#pv').innerHTML = pic(ed); $('#cn').textContent = W.colorName(ed.color); sheet.querySelectorAll('#sws button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === ed.color)); };
   function setType(t) { ed.type = t; ed.warm = T[t].warm; $('#e-type').value = t; $('#e-warm').value = ed.warm; pvw(); }
 
@@ -281,7 +282,7 @@
       <div class="ff"><div class="f"><label for="s-body">插画体型</label><select id="s-body">${o('m', '男', p.body)}${o('f', '女', p.body)}${o('n', '中性', p.body)}</select></div><div class="f"><label for="s-skin">肤色</label><select id="s-skin">${['很浅', '浅', '中等', '深', '很深'].map((l, i) => o(i, l, p.skin)).join('')}</select></div></div>
       <div class="f"><label for="s-time">每天几点问我</label><input type="time" id="s-time" value="${p.time}"></div>
       <div class="f"><span>冷热校准：${p.offset ? `比初始设置${p.offset > 0 ? '多穿' : '少穿'} ${n1(Math.abs(p.offset))} 分` : '没有调整'}</span><p class="sm">晚上记录“冷了”会加 0.5 分，“热了”会减 0.5 分。</p>${p.offset ? `<div>${btn('calib', '恢复初始设置', 'g')}</div>` : ''}</div>
-      <div class="f"><span>数据</span><p class="sm">${S.where || '正在连接存储…'}</p><div class="btns">${btn('copy', '复制备份', 'g')}${btn('paste', '恢复备份', 'g')}</div><div id="bk"></div></div>
+      <div class="f"><span>数据</span><p class="sm">${S.where || '正在连接存储…'}</p><div class="btns">${btn('copy', '复制备份', 'g')}${btn('paste', '恢复备份', 'g')}</div><label class="btn g" style="color:var(--link);justify-self:start">导入文件<input id="bkf" type="file" accept=".json,.txt,application/json,text/plain" hidden></label><div id="bk"></div></div>
       ${isFresh() && D.weather.src ? `<p class="sm mut">天气来源：${/^https?:/.test(D.weather.src) ? `<a href="${esc(D.weather.src)}" target="_blank" rel="noopener">查看</a>` : esc(D.weather.src)}</p>` : ''}
       <div>${btn('close', '完成')}</div>`);
   }
@@ -337,6 +338,14 @@
     S.res = null; S.text = ''; commit({ ...it, ...logDoc(d, { outfit: [...out], states: st }) }, `已更新 ${n} 项`);
   }
 
+  // 导入备份：同一件衣服只更新文件里写了的内容，保留照片和待洗状态
+  function restore(text) {
+    let j; try { j = JSON.parse(text); } catch { return toast('内容不完整，请重新复制或重新下载文件'); }
+    const ch = {}; for (const [k, v] of Object.entries(j || {})) { if (k.startsWith('item-') && /^[\w-]{6,60}$/.test(k)) { const i = W.cleanItem(k, { ...S.docs[k], ...v }); if (i) ch[k] = i; } else if (/^log-\d{4}-\d\d-\d\d$/.test(k) && v && typeof v === 'object') ch[k] = v; else if (k === 'profile') ch[k] = W.cleanProfile(v); }
+    const l = Object.entries(ch).filter(([k]) => k.startsWith('item-')); if (!Object.keys(ch).length) return toast('没有找到可以恢复的数据');
+    if (S.demo) { S.docs.profile = { ...D.profile, started: true }; derive(); } sheet.close(); commit(ch, `已导入 ${l.length} 款，共 ${l.reduce((s, [, i]) => s + i.qty, 0)} 件`);
+  }
+
   const A = {
     settings, close: () => sheet.close(), weather: () => weather(),
     't-': () => { S.temp = temp() - 1; S.cur = null; S.i = 0; render(); }, 't+': () => { S.temp = temp() + 1; S.cur = null; S.i = 0; render(); },
@@ -378,12 +387,7 @@
     calib: () => { setP({ offset: 0 }, '已恢复初始设置'); settings(); },
     copy: async () => { const { weather: _, ...x } = S.docs; const s = JSON.stringify(x); try { await navigator.clipboard.writeText(s); toast('备份已复制，粘贴到备忘录保存'); } catch { $('#bk').innerHTML = '<textarea id="bko" readonly aria-label="备份内容"></textarea>'; $('#bko').value = s; $('#bko').select(); toast('请手动复制下面的内容'); } },
     paste: () => { $('#bk').innerHTML = `<textarea id="bki" aria-label="粘贴备份" placeholder="把备份内容粘贴到这里"></textarea><div class="btns" style="margin-top:10px">${btn('restore', '恢复')}</div>`; $('#bki').focus(); },
-    restore: () => {
-      let j; try { j = JSON.parse($('#bki').value); } catch { return toast('内容不完整，请重新复制备份'); }
-      const ch = {}; for (const [k, v] of Object.entries(j || {})) { if (k.startsWith('item-') && /^[\w-]{6,60}$/.test(k)) { const i = W.cleanItem(k, v); if (i) ch[k] = i; } else if (/^log-\d{4}-\d\d-\d\d$/.test(k) && v && typeof v === 'object') ch[k] = v; else if (k === 'profile') ch[k] = W.cleanProfile(v); }
-      const n = Object.keys(ch).filter(k => k.startsWith('item-')).length; if (!Object.keys(ch).length) return toast('没有找到可以恢复的数据');
-      if (S.demo) { S.docs.profile = { ...D.profile, started: true }; derive(); } sheet.close(); commit(ch, `已恢复 ${n} 件衣物`);
-    },
+    restore: () => restore($('#bki').value),
   };
 
   /* ---------- 渲染 ---------- */
@@ -413,11 +417,12 @@
     if (id === 'ask') S.ask = t.value; else if (id === 'say') S.text = t.value; else if (id === 'q') { S.q = t.value; $('#grid').innerHTML = cards(); }
     else if (id === 'e-link') $('#err').hidden = true;
     else if (id === 'e-name') { const g = W.guess(t.value); if (ed.isNew) { if (g.type && g.type !== ed.type && !ed.typed) setType(g.type); if (g.color && !ed.touched) { ed.color = g.color; pvw(); } } }
+    else if (id === 'e-col2') { ed.color2 = t.value; pvw(); }
     else if (id === 'e-col') { ed.color = t.value; ed.touched = true; pvw(); }
   });
   document.addEventListener('change', e => {
     const t = e.target, id = t.id;
-    if (id === 'ph' && t.files[0]) photo(t.files[0]); else if (id === 'e-type') { ed.typed = true; setType(t.value); }
+    if (id === 'ph' && t.files[0]) photo(t.files[0]); else if (id === 'bkf' && t.files[0]) t.files[0].text().then(restore, () => toast('文件读不出来，换一个试试')); else if (id === 'e-pat') { ed.pat = t.value; ed.color2 = ed.pat ? ed.color2 || '#f7f7f5' : ''; $('#c2').hidden = !ed.pat; pvw(); } else if (id === 'e-type') { ed.typed = true; setType(t.value); }
     else if (id.startsWith('s-')) { const k = id.slice(2), v = ['height', 'weight', 'skin'].includes(k) ? +t.value : t.value.trim(); if (['height', 'weight'].includes(k) && !(+t.value >= +t.min && +t.value <= +t.max)) { t.value = D.profile[k]; return toast(`请填 ${t.min} 到 ${t.max} 之间的数字`); } setP({ [k]: v }); if (k === 'city' && v && !inClaude) weather(true); }
   });
   main.addEventListener('focusout', () => setTimeout(() => { if (later) render(); }, 0));

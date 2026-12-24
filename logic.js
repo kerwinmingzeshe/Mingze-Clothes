@@ -30,7 +30,7 @@
     const big = vis.filter(i => T[i.type].area >= 1);
     const Ls = big.map(i => W.lab(i.color).L), spread = Ls.length ? Math.max(...Ls) - Math.min(...Ls) : 0;
     const contrast = Math.min(1, spread / .45);
-    const col = vis.filter(i => !W.neutral(i.color) && T[i.type].area >= .3);
+    const col = vis.filter(i => !W.neutral(i.color) && T[i.type].area >= .6);   // 耳机、项链这类小件不参与判断
     const names = col.map(i => i.name);
     if (!col.length) return { id: 'neutral', score: .62 + .2 * contrast, text: '全身中性色，' + (spread > .4 ? '靠明暗对比撑起层次。' : '明度接近，安静低调。') };
     let gap = 0, pair = [col[0], col[0]];
@@ -77,6 +77,10 @@
   W.free = i => i.qty - i.dirty > 0;
 
   /* ---------- 搭配 ---------- */
+  // 正式程度：速干类按运动算
+  const F = i => /速干/.test(i.name) ? .2 : T[i.type].form;
+  // 同分时的固定打散，避免总是排在前面的几件
+  const mix = (a, b, c, d, s) => { let h = Math.imul(a + 1, 73856093) ^ Math.imul(b + 1, 19349663) ^ Math.imul(c + 1, 83492791) ^ Math.imul(d + 1, 50331653) ^ s; h = Math.imul(h ^ h >>> 15, 2246822519); h = Math.imul(h ^ h >>> 13, 3266489917); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
   const ORDER = ['outer', 'mid', 'base', 'bottom', 'inner', 'shoes', 'acc'];
   W.sortOutfit = l => l.slice().sort((a, b) => ORDER.indexOf(T[a.type].slot) - ORDER.indexOf(T[b.type].slot));
 
@@ -86,37 +90,47 @@
     const art = W.inspOf(o.insp), want = (W.OCCASIONS.find(x => x[0] === o.occasion) || W.OCCASIONS[0])[2];
     const avoid = new Set(o.avoid || []), need = o.need;
     const mids = [null, ...by('mid')], outs = [null, ...by('outer')], inn = by('inner'), bots = by('bottom'), bases = by('base');
-    const pool = [];
-    const quick = (list, w) => {
-      const d = w - need, form = list.reduce((s, i) => s + Math.abs(T[i.type].form - want), 0) / list.length;
-      const forms = list.map(i => T[i.type].form), clash = Math.max(0, Math.max(...forms) - Math.min(...forms) - 1);
-      return -3 * d * d - 1.3 * form - 1.2 * clash - .12 * list.length - .7 * list.filter(i => avoid.has(i.id)).length;
-    };
-    for (const b of [...bases, null]) for (const m of mids) {
-      if (!b && !m) continue;
-      for (const u of outs) {
-        if (!b && (u || need > 3.6)) continue;                       // 卫衣单穿只在暖和的时候
-        if (b && b.type === 'dress' && m && m.type !== 'knit') continue;
-        if (u && ['puffer', 'coat'].includes(u.type) && need < 3.6) continue;
-        for (const p of (b && T[b.type].full ? [null] : bots)) {
-          if (p && p.type === 'shorts' && (need > 3.6 || (u && u.type !== 'jacket'))) continue;
-          for (const j of (inn.length && need >= 7 && !(p && p.type === 'skirt') ? [null, inn[0]] : [null])) {
-            const list = [u, m, b, p, j].filter(Boolean), w = W.warmth(list);
-            pool.push({ list, w, q: quick(list, w) });
-          }
-        }
-      }
+    const seed = [...String(o.seed || '')].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) | 0, 7);
+    // 每件衣服先算好，组合时只做加法
+    const V = i => i && { i, t: T[i.type], k: i.type, w: +i.warm || 0, f: F(i), av: (avoid.has(i.id) ? .7 : 0) + (need < 1 && ['longtee', 'longpolo', 'shirt'].includes(i.type) ? .8 : 0),   // 热天优先短袖
+      art: art && T[i.type].area ? T[i.type].area / 9 * Math.max(0, 1 - W.near(i.color, art.pal).d / .26) * 3.6 + ((art.like || []).includes(i.type) ? .5 : 0) : 0 };
+    const vb = [...bases, null].map(V), vm = mids.map(V), vu = outs.map(V), vp = bots.map(V), vi = inn.length ? V(inn[0]) : null;
+    let pool = [];
+    for (const tol of [1.3, 3, 99]) {
+      pool = [];
+      vb.forEach((b, x) => vm.forEach((m, y) => {
+        if (!b && !m) return;
+        if (b && m && (b.k === 'shortshirt' || (b.k === 'dress' && !['knit', 'cardigan'].includes(m.k)))) return;
+        if (!b && ['zip', 'ziphoodie', 'cardigan'].includes(m.k)) return;   // 拉链衫、开衫里面要有内搭
+        vu.forEach((u, z) => {
+          if (!b && (u || need > 3.6)) return;                              // 卫衣单穿只在暖和的时候
+          if (b && b.k === 'tank' && u && u.k !== 'shell') return;
+          if (u && ['puffer', 'longpuffer', 'coat'].includes(u.k) && need < 3.6) return;
+          if (u && /防晒/.test(u.i.name) && need > 2.5) return;
+          (b && b.t.full ? [null] : vp).forEach((p, q) => {
+            if (p && p.k === 'shorts' && (need > 3.6 || (u && !['jacket', 'shell'].includes(u.k)))) return;
+            for (const j of vi && need >= 7 && !(p && p.k === 'skirt') ? [null, vi] : [null]) {
+              const l = [u, m, b, p, j].filter(Boolean); let w = 0, form = 0, lo = 9, hi = 0, av = 0, ar = 0;
+              for (const v of l) { w += v.w; form += Math.abs(v.f - want); if (v.t.slot !== 'inner') { lo = Math.min(lo, v.f); hi = Math.max(hi, v.f); } av += v.av; ar += v.art; }
+              const d = w - need; if (Math.abs(d) > tol) continue;
+              pool.push({ l, w: Math.round(w * 10) / 10, q: -3 * d * d - 1.3 * form / l.length - 1.2 * Math.max(0, hi - lo - 1) - .12 * l.length - av + ar + .5 * mix(x, y, z, q, seed) });
+            }
+          });
+        });
+      }));
+      if (pool.length >= 12) break;
     }
     pool.sort((a, b) => b.q - a.q);
-    const full = pool.slice(0, 700).map(c => {
+    const shoes = by('shoes').filter(i => i.type !== 'slides' || need <= 2.5);
+    const full = pool.slice(0, 1200).map(c => {
       const tone = l => { const s = W.scheme(l); return art ? 6 * W.artMatch(l, art).score + .3 * s.score : 2.2 * s.score + (o.insp && o.insp !== 'auto' ? (s.id === o.insp ? 2 : 0) : 0); };
-      let list = c.list, best = tone(list);
+      let list = c.l.map(v => v.i), best = tone(list);
       const add = (cands, must) => {
         let pick = null, top = must ? -99 : best + .001;
-        for (const i of cands) { const v = tone([...list, i]) - .5 * Math.abs(T[i.type].form - want); if (v > top) { top = v; pick = i; } }
+        for (const i of cands) { const v = tone([...list, i]) - .5 * Math.abs(F(i) - want); if (v > top) { top = v; pick = i; } }
         if (pick) { list = [...list, pick]; best = tone(list); }
       };
-      add(by('shoes'), true);
+      add(shoes, true);
       return { list, w: c.w, score: c.q + best };
     }).sort((a, b) => b.score - a.score);
     const out = [], key = l => l.filter(i => ['outer', 'mid', 'base', 'bottom'].includes(T[i.type].slot)).map(i => i.id);
@@ -137,45 +151,51 @@
   W.accessorize = (list, clean, o) => {
     const has = t => list.some(i => i.type === t), pick = (types) => {
       const c = clean.filter(i => types.includes(i.type)); if (!c.length) return null;
-      const val = i => (o.art ? 3 * W.artMatch([...list, i], o.art).score : 0) + W.scheme([...list, i]).score + (o.insp === W.scheme([...list, i]).id ? 1 : 0) - .5 * Math.abs(T[i.type].form - o.want);
+      const val = i => (o.art ? 3 * W.artMatch([...list, i], o.art).score : 0) + W.scheme([...list, i]).score + (o.insp === W.scheme([...list, i]).id ? 2 : 0) - .5 * Math.abs(F(i) - o.want);
       return c.reduce((m, i) => val(i) > val(m) ? i : m);
     };
     const out = [], push = i => i && out.push(i);
-    if (has('shirt') && !has('hoodie') && !has('thinhoodie') && (o.want >= 1.9 || (o.art && (o.art.like || []).includes('tie')))) push(pick(['tie']));
+    if (has('shirt') && !list.some(i => T[i.type].slot === 'mid' && !['knit', 'cardigan'].includes(i.type)) && (o.want >= 1.9 || (o.art && (o.art.like || []).includes('tie')))) push(pick(['tie']));
     if (!out.length && o.need - o.w >= .5) push(pick(['scarf']));
     if (!out.length) push(pick(['necklace']));
     if (o.want < 1.9) push(pick(['headphones']));
     push(pick(['crossbody', 'tote', 'backpack']));
-    if (o.want >= 1.2) push(pick(['watch']));
+    push(pick(['watch']));
     push(pick(['glasses']));
+    if (list.some(i => ['jeans', 'trousers', 'chinos'].includes(i.type))) push(pick(['belt']));
+    if (!has('slides')) push(pick(['socks']));
     if (o.want < .6 && !out.some(i => i.type === 'headphones')) push(pick(['cap']));
     return out;
   };
 
   /* ---------- 含糊说法 ---------- */
   const TW = [ // 长词在前
-    ['运动卫衣', ['hoodie']], ['薄卫衣', ['thinhoodie']], ['卫衣', ['hoodie', 'thinhoodie']], ['帽衫', ['hoodie', 'thinhoodie']],
-    ['薄羽绒服', ['lightpuffer']], ['厚羽绒服', ['puffer']], ['羽绒', ['puffer', 'lightpuffer']], ['棉服', ['puffer', 'lightpuffer']],
+    ['羽绒背心', ['gilet']], ['羽绒马甲', ['gilet']], ['棉服背心', ['gilet']], ['棉背心', ['gilet']], ['马甲', ['gilet']], ['速干背心', ['tank']], ['背心', ['tank', 'gilet']],
+    ['拉链卫衣', ['ziphoodie', 'halfzip']], ['拉链衫', ['zip', 'ziphoodie']], ['1/4', ['halfzip']], ['半拉链', ['halfzip']], ['开衫', ['cardigan']], ['冲锋衣', ['shell']], ['风衣', ['shell', 'coat']], ['防晒', ['shell']],
+    ['长袖polo', ['longpolo']], ['polo卫衣', ['hoodie']], ['polo', ['polo', 'longpolo']], ['短袖衬衫', ['shortshirt']], ['亨利', ['longtee']], ['腰带', ['belt']], ['皮带', ['belt']], ['袜', ['socks']], ['拖鞋', ['slides']], ['凉鞋', ['slides']],
+    ['板鞋', ['sneakers']], ['皮夹克', ['jacket']], ['弯刀裤', ['chinos']], ['休闲裤', ['chinos']], ['卫裤', ['sweatpants']], ['牛仔短裤', ['shorts']],
+    ['运动卫衣', ['hoodie']], ['薄卫衣', ['thinhoodie']], ['卫衣', ['hoodie', 'thinhoodie', 'ziphoodie', 'halfzip']], ['帽衫', ['hoodie', 'thinhoodie']],
+    ['薄羽绒服', ['lightpuffer']], ['厚羽绒服', ['puffer']], ['羽绒', ['puffer', 'longpuffer', 'lightpuffer']], ['棉服', ['puffer', 'lightpuffer']],
     ['短袖', ['tee']], ['长袖', ['longtee']], ['连衣裙', ['dress']], ['半身裙', ['skirt']], ['裙', ['skirt', 'dress']],
-    ['衬衫', ['shirt']], ['衬衣', ['shirt']], ['毛衣', ['knit']], ['针织', ['knit']], ['夹克', ['jacket']], ['西装外套', ['blazer']],
-    ['大衣', ['coat']], ['外套', ['jacket', 'blazer', 'coat', 'lightpuffer', 'puffer']],
+    ['衬衫', ['shirt', 'shortshirt']], ['衬衣', ['shirt', 'shortshirt']], ['毛衣', ['knit']], ['针织', ['knit', 'cardigan', 'blazer']], ['夹克', ['jacket']], ['西装外套', ['blazer']],
+    ['大衣', ['coat']], ['外套', ['jacket', 'shell', 'gilet', 'blazer', 'coat', 'lightpuffer', 'puffer', 'longpuffer']],
     ['牛仔裤', ['jeans']], ['西装裤', ['trousers']], ['西裤', ['trousers']], ['西装', ['blazer']], ['阔腿裤', ['trousers']],
     ['短裤', ['shorts']], ['秋裤', ['longjohns']], ['运动裤', ['sweatpants', 'shorts']], ['运动长裤', ['sweatpants']],
-    ['长裤', ['jeans', 'trousers', 'sweatpants']], ['裤', ['jeans', 'trousers', 'sweatpants', 'shorts']],
-    ['皮鞋', ['leather']], ['靴', ['boots']], ['球鞋', ['sneakers']], ['运动鞋', ['sneakers']], ['鞋', ['sneakers', 'leather', 'boots']],
+    ['长裤', ['jeans', 'chinos', 'trousers', 'sweatpants']], ['裤', ['jeans', 'chinos', 'trousers', 'sweatpants', 'shorts']],
+    ['皮鞋', ['leather']], ['靴', ['boots']], ['球鞋', ['sneakers']], ['运动鞋', ['sneakers']], ['鞋', ['sneakers', 'leather', 'boots', 'slides']],
     ['耳机', ['headphones']], ['项链', ['necklace']], ['领带', ['tie']], ['围巾', ['scarf']], ['帽', ['cap']], ['手表', ['watch']], ['眼镜', ['glasses']],
     ['斜挎包', ['crossbody']], ['双肩包', ['backpack']], ['书包', ['backpack']], ['帆布袋', ['tote']], ['托特', ['tote']], ['包', ['crossbody', 'tote', 'backpack']],
-    ['上衣', ['tee', 'longtee', 'shirt', 'thinhoodie', 'hoodie', 'knit']], ['t', ['tee', 'longtee']],
+    ['上衣', ['tee', 'polo', 'longpolo', 'shortshirt', 'tank', 'zip', 'ziphoodie', 'halfzip', 'cardigan', 'longtee', 'shirt', 'thinhoodie', 'hoodie', 'knit']], ['t', ['tee', 'longtee']],
   ];
   const c = hex => W.lab(hex), hue = (h, a, b) => a < b ? h >= a && h <= b : h >= a || h <= b;
   const CW = [
     ['米白', x => c(x).L > .84 && c(x).C > .012], ['米', x => c(x).L > .8 && c(x).C > .012 && c(x).C < .07],
     ['白', x => c(x).L > .9 && c(x).C < .035], ['黑', x => c(x).L < .3 && c(x).C < .035], ['银', x => c(x).L > .72 && c(x).C < .02], ['灰', x => c(x).C < .03 && c(x).L >= .3 && c(x).L <= .9],
     ['藏青', x => hue(c(x).H, 230, 290) && c(x).L < .42 && c(x).C > .02], ['藏蓝', x => hue(c(x).H, 230, 290) && c(x).L < .42 && c(x).C > .02],
-    ['深蓝', x => hue(c(x).H, 220, 290) && c(x).L < .48 && c(x).C > .02], ['浅蓝', x => hue(c(x).H, 200, 285) && c(x).L > .62 && c(x).C > .025], ['蓝', x => hue(c(x).H, 210, 290) && c(x).C > .025],
-    ['军绿', x => hue(c(x).H, 95, 135) && c(x).L < .6 && c(x).C > .025], ['墨绿', x => hue(c(x).H, 130, 185) && c(x).L < .45 && c(x).C > .025], ['绿', x => hue(c(x).H, 100, 190) && c(x).C > .025],
+    ['深蓝', x => hue(c(x).H, 220, 290) && c(x).L < .48 && c(x).C > .02], ['浅蓝', x => hue(c(x).H, 200, 285) && c(x).L > .62 && c(x).C > .025], ['天蓝', x => hue(c(x).H, 200, 270) && c(x).L > .6 && c(x).C > .04], ['蓝', x => hue(c(x).H, 210, 290) && c(x).C > .025],
+    ['橄榄', x => hue(c(x).H, 95, 135) && c(x).L < .62 && c(x).C > .025], ['军绿', x => hue(c(x).H, 95, 135) && c(x).L < .6 && c(x).C > .025], ['墨绿', x => hue(c(x).H, 130, 185) && c(x).L < .45 && c(x).C > .025], ['绿', x => hue(c(x).H, 100, 190) && c(x).C > .025],
     ['酒红', x => hue(c(x).H, 340, 35) && c(x).L < .45 && c(x).C > .05], ['粉', x => hue(c(x).H, 330, 30) && c(x).L > .68 && c(x).C > .03], ['红', x => hue(c(x).H, 345, 38) && c(x).C > .08],
-    ['紫', x => hue(c(x).H, 286, 335) && c(x).C > .03], ['驼', x => hue(c(x).H, 55, 90) && c(x).L > .5 && c(x).C > .05], ['卡其', x => hue(c(x).H, 60, 105) && c(x).L > .55 && c(x).C > .03 && c(x).C < .1],
+    ['深紫', x => hue(c(x).H, 286, 340) && c(x).L < .45 && c(x).C > .03], ['淡紫', x => hue(c(x).H, 280, 335) && c(x).L > .66 && c(x).C > .03], ['浅紫', x => hue(c(x).H, 280, 335) && c(x).L > .66 && c(x).C > .03], ['紫', x => hue(c(x).H, 286, 335) && c(x).C > .03], ['驼', x => hue(c(x).H, 55, 90) && c(x).L > .5 && c(x).C > .05], ['卡其', x => hue(c(x).H, 60, 105) && c(x).L > .55 && c(x).C > .03 && c(x).C < .1],
     ['棕', x => hue(c(x).H, 30, 80) && c(x).L < .55 && c(x).C > .04], ['咖', x => hue(c(x).H, 30, 80) && c(x).L < .55 && c(x).C > .04], ['橙', x => hue(c(x).H, 40, 68) && c(x).C > .11],
     ['黄', x => hue(c(x).H, 68, 112) && c(x).C > .09], ['金', x => hue(c(x).H, 68, 100) && c(x).C > .08],
   ];
@@ -224,6 +244,10 @@
     const exact = named.filter(i => l.includes(i));
     if (exact.length) l = exact; else if (cw) l = l.filter(i => cw[1](i.color));
     if (!l.length) return { ids: [], options: [], count };
+    if (l.length > 1 && !exact.length) {   // 说到了名字里的特征，例如“小熊双肩包”，就只留最像的
+      const t = low.replace(/\s/g, ''), hit = i => { const n = i.name.toLowerCase().replace(/\s/g, '').replace(/t恤/g, 't'); let k = 0; for (let j = 0; j < n.length - 1; j++) if (t.includes(n.slice(j, j + 2))) k++; return k; };
+      const h = l.map(hit), top = Math.max(...h); if (top) l = l.filter((_, j) => h[j] === top);
+    }
     if (l.length > 1 && !all) {
       const f = l.filter(i => k === 'clean' ? i.dirty > 0 : k === 'dirty' || k === 'worn' || k === 'keep' ? worn.includes(i.id) : false);
       if (f.length) l = f; else if (k === 'dirty') { const a = l.filter(W.free); if (a.length) l = a; }
@@ -248,6 +272,7 @@
     return { id, type: d.type, name: String(d.name || T[d.type].label).slice(0, 40), color: /^#[0-9a-f]{6}$/i.test(d.color) ? d.color.toLowerCase() : '#85888c',
       brand: String(d.brand || '').slice(0, 40), link: /^https?:\/\//i.test(d.link || '') ? String(d.link).slice(0, 1000) : '', qty, dirty: Math.round(num(d.dirty, 0, qty, 0)),
       wears: Math.round(num(d.wears, 0, 999, 0)), last: /^\d{4}-\d\d-\d\d$/.test(d.last) ? d.last : '', warm: num(d.warm, 0, 6, T[d.type].warm),
+      pat: ['stripe', 'check'].includes(d.pat) ? d.pat : '', color2: /^#[0-9a-f]{6}$/i.test(d.color2) ? d.color2.toLowerCase() : '',
       photo: /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(d.photo || '') ? d.photo : '' };
   };
   W.cleanProfile = d => ({ height: num(d?.height, 140, 215, 172), weight: num(d?.weight, 35, 180, 65), body: ['m', 'f', 'n'].includes(d?.body) ? d.body : 'n', skin: Math.round(num(d?.skin, 0, 4, 1)),

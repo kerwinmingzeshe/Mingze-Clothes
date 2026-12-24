@@ -5,6 +5,7 @@
   W.SKIN = SKIN;
 
   const shade = (hex, k) => { const v = parseInt(hex.slice(1), 16), f = c => Math.max(0, Math.min(255, Math.round(k < 0 ? c * (1 + k) : c + (255 - c) * k))); return `rgb(${f(v >> 16)},${f(v >> 8 & 255)},${f(v & 255)})`; };
+  const shade6 = hex => '#' + [1, 3, 5].map(k => Math.round(parseInt(hex.slice(k, k + 2), 16) * .72).toString(16).padStart(2, '0')).join('');
   const dark = hex => W.lab(hex).L < .45;
   const edge = hex => dark(hex) ? shade(hex, .26) : shade(hex, -.24);   // 缝线、轮廓
   const soft = hex => dark(hex) ? shade(hex, .13) : shade(hex, -.11);   // 褶皱
@@ -29,8 +30,17 @@
   }
   const poly = P => 'M' + P[0].map(R) + curve(P) + 'Z';
   const line = (d, c, w = 1.6, x = '') => `<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" ${x}/>`;
+  // 条纹、格纹：画某一件时临时生效，领子和口袋保持纯色
+  let PAT = '', FOOT = SKIN[1];
+  const draw = (G, i, o) => {
+    if (!i.pat || !i.color2) return D[i.type](G, i.color, o);
+    PAT = `pt-${i.pat}-${i.color2.slice(1)}`;
+    const def = i.pat === 'stripe' ? `<pattern id="${PAT}" width="40" height="26" patternUnits="userSpaceOnUse"><rect width="40" height="8" fill="${i.color2}"/></pattern>`
+      : `<pattern id="${PAT}" width="22" height="22" patternUnits="userSpaceOnUse"><path d="M0 4H22M4 0V22" stroke="${i.color2}" stroke-width="7" opacity=".6"/><path d="M0 15H22M15 0V22" stroke="${i.color2}" stroke-width="1.6" opacity=".8"/></pattern>`;
+    const s = `<defs>${def}</defs>` + D[i.type](G, i.color, o); PAT = ''; return s;
+  };
   // 布料：底色 + 体积光 + 细轮廓
-  const cloth = (d, c, sh = 'shT') => `<path d="${d}" fill="${c}" stroke="${edge(c)}" stroke-width="1.1" stroke-linejoin="round"/><path d="${d}" fill="url(#${sh})"/>`;
+  const cloth = (d, c, sh = 'shT') => `<path d="${d}" fill="${c}" stroke="${edge(c)}" stroke-width="1.1" stroke-linejoin="round"/>${PAT && sh !== 'shV' ? `<path d="${d}" fill="url(#${PAT})"/>` : ''}<path d="${d}" fill="url(#${sh})"/>`;
 
   W.DEFS = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
     <linearGradient id="shT" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".2"/><stop offset=".24" stop-color="#000" stop-opacity=".03"/><stop offset=".42" stop-color="#fff" stop-opacity=".09"/><stop offset=".7" stop-color="#000" stop-opacity=".03"/><stop offset="1" stop-color="#000" stop-opacity=".24"/></linearGradient>
@@ -98,15 +108,47 @@
       return sleeves(G, c, .36, 13, -3, (s, e) => line(`M${R(e[0] - e[2] * .46)} ${R(e[1] - 8)}L${R(e[0] + e[2] * .46)} ${R(e[1] - 8 + s * 3)}`, soft(c))) + cloth(t.d, c) + folds(G, c, 12)
         + line(`M${R(G.cx - t.nw)} ${R(t.ny)}Q${G.cx} ${R(t.ny + 26)} ${R(G.cx + t.nw)} ${R(t.ny)}`, edge(c), 5) + line(`M${R(G.cx - t.hw + 3)} ${R(t.hy - 8)}Q${G.cx} ${R(t.hy + 1)} ${R(G.cx + t.hw - 3)} ${R(t.hy - 8)}`, soft(c));
     },
+    _polo(G, c, to) {
+      const { cx, y } = G, t = torso(G, { ease: 12, hem: .525, neck: 5, scoop: 15 }), k = t.ny;
+      return sleeves(G, c, to, to < .5 ? 12 : 10, to < .5 ? -1 : 3, (s, e) => band(e, 9, soft(c))) + cloth(t.d, c) + folds(G, c, 11)
+        + cloth(`M${cx - 8} ${R(k + 24)}H${cx + 8}V${R(y(.27))}H${cx - 8}Z`, c, 'shV') + [.222, .248].map(q => `<circle cx="${cx}" cy="${R(y(q))}" r="2.3" fill="${dark(c) ? '#e4e4e6' : shade(c, -.28)}"/>`).join('') + W._collar(G, c, t.nw, k);
+    },
+    polo(G, c) { return D._polo(G, c, .38); },
+    longpolo(G, c) { return D._polo(G, c, .98); },
+    tank(G, c) {
+      const t = torso(G, { ease: 7, hem: .52, neck: 11, scoop: 27, drop: -G.arm * .62 });
+      return cloth(t.d, c) + folds(G, c, 6) + line(`M${R(G.cx - t.nw)} ${R(t.ny)}Q${G.cx} ${R(t.ny + 54)} ${R(G.cx + t.nw)} ${R(t.ny)}`, edge(c), 3.4);
+    },
+    shortshirt(G, c) { return D.shirt(G, c, .42); },
+    _collarUp(G, c, t, h) { const { cx } = G, n = t.nw, k = t.ny; return cloth(`M${R(cx - n - 3)} ${R(k + 6)}L${R(cx - n + 1)} ${R(k - h)}Q${cx} ${R(k - h + 24)} ${R(cx + n - 1)} ${R(k - h)}L${R(cx + n + 3)} ${R(k + 6)}Q${cx} ${R(k + 44)} ${R(cx - n - 3)} ${R(k + 6)}Z`, c, 'shV'); },
+    _zipped(G, c, to) {
+      const { cx, y } = G, t = torso(G, { ease: 18, hem: .525, neck: 6, scoop: 13, drop: 4, box: .78, dip: 6 }), e = to ? y(to) : t.hy + 2;
+      return sleeves(G, c, 1, 17, 7, (s, q) => band(q, 13, soft(c))) + cloth(t.d, c) + folds(G, c, 16) + line(`M${R(cx - t.hw + 2)} ${R(t.hy - 13)}Q${cx} ${R(t.hy - 6)} ${R(cx + t.hw - 2)} ${R(t.hy - 13)}`, edge(c), 1.6)
+        + D._collarUp(G, c, t, 11) + line(`M${cx} ${R(t.ny + 13)}V${R(e)}`, edge(c), 5) + line(`M${cx} ${R(t.ny + 13)}V${R(e)}`, '#c9ccd1', 2.2, 'stroke-dasharray="2 2"') + (to ? `<rect x="${cx - 2.5}" y="${R(e - 2)}" width="5" height="11" rx="2" fill="#c9ccd1"/>` : line(`M${R(cx - 62)} ${R(y(.43))}l-9 34M${R(cx + 62)} ${R(y(.43))}l9 34`, edge(c), 2.6));
+    },
+    zip(G, c) { return D._zipped(G, c, 0); },
+    halfzip(G, c) { return D._zipped(G, c, .285); },
+    ziphoodie(G, c) { return D._hood(G, c, { e: 19, s: 44, zip: true }); },
+    cardigan(G, c) {
+      const { cx, y } = G, t = torso(G, { ease: 16, hem: .525, neck: 9, scoop: 46, drop: 4, box: .76, dip: 6 });
+      return sleeves(G, c, 1, 16, 7, (s, e) => band(e, 15, soft(c))) + cloth(t.d, c) + folds(G, c, 14) + line(`M${R(cx - t.nw)} ${R(t.ny)}Q${cx} ${R(t.ny + 92)} ${R(cx + t.nw)} ${R(t.ny)}`, soft(c), 9)
+        + line(`M${cx} ${R(t.ny + 48)}V${R(t.hy + 2)}`, edge(c), 1.8) + [.29, .34, .39, .44, .49].map(q => `<circle cx="${cx + 6}" cy="${R(y(q))}" r="3" fill="${dark(c) ? '#8a8a8e' : shade(c, -.4)}"/>`).join('');
+    },
+    shell(G, c) {
+      const t = torso(G, { ease: 22, hem: .515, neck: 7 }), { cx } = G, k = t.ny, n = t.nw;
+      return cloth(`M${R(cx - n - 24)} ${R(k + 22)}Q${R(cx - n - 20)} ${R(k - 22)} ${cx} ${R(k - 24)}Q${R(cx + n + 20)} ${R(k - 22)} ${R(cx + n + 24)} ${R(k + 22)}Q${cx} ${R(k + 40)} ${R(cx - n - 24)} ${R(k + 22)}Z`, shade6(c), 'shV') + D.jacket(G, c);
+    },
+    gilet(G, c) { return D._puff(G, c, { e: 22, g: .055, bare: true }); },
     longtee(G, c) {
       const t = torso(G, { ease: 9, hem: .52, neck: 5, scoop: 12 });
       return sleeves(G, c, .98, 9, 2, (s, e) => band(e, 9, soft(c))) + cloth(t.d, c) + folds(G, c, 8)
         + line(`M${R(G.cx - t.nw)} ${R(t.ny)}Q${G.cx} ${R(t.ny + 24)} ${R(G.cx + t.nw)} ${R(t.ny)}`, edge(c), 5) + line(`M${R(G.cx - t.hw + 3)} ${R(t.hy - 8)}Q${G.cx} ${R(t.hy + 1)} ${R(G.cx + t.hw - 3)} ${R(t.hy - 8)}`, soft(c));
     },
-    shirt(G, c) {
+    shirt(G, c, to) {
+      to = typeof to === 'number' ? to : 1;
       const { cx, y } = G, t = torso(G, { ease: 14, hem: .535, neck: 5, scoop: 16, dip: 20 }), n = t.nw, k = t.ny;
       let btn = ''; for (let q = .235; q < .52; q += .056) btn += `<circle cx="${cx}" cy="${R(y(q))}" r="2.6" fill="${dark(c) ? '#e9e9ea' : shade(c, -.2)}"/>`;
-      return sleeves(G, c, 1, 14, 6, (s, e) => band(e, 17, c) + line(`M${R(e[0] - e[2] * .5)} ${R(e[1] - 17)}h${R(e[2])}`, edge(c))) + cloth(t.d, c) + folds(G, c, 13)
+      return sleeves(G, c, to, 14, to < .5 ? -3 : 6, (s, e) => to < .5 ? '' : band(e, 17, c) + line(`M${R(e[0] - e[2] * .5)} ${R(e[1] - 17)}h${R(e[2])}`, edge(c))) + cloth(t.d, c) + folds(G, c, 13)
         + line(`M${cx - 7} ${R(k + 26)}V${R(t.hy + 8)}M${cx + 7} ${R(k + 26)}V${R(t.hy + 8)}`, soft(c), 1.3) + btn
         + line(`M${R(cx + 24)} ${R(y(.262))}h38v36q-19 10 -38 0z`, soft(c), 1.6) + W._collar(G, c, n, k);
     },
@@ -119,7 +161,7 @@
       const { cx, y } = G, t = torso(G, { ease: o.e, hem: .53, neck: 8, scoop: 14, drop: o.e * .3, box: .8, dip: 6 }), n = t.nw, k = t.ny;
       return sleeves(G, c, 1, o.e + 3, 7, (s, e) => band(e, 15, soft(c)))
         + cloth(t.d, c) + folds(G, c, o.e) + `<path d="M${R(cx - t.hw)} ${R(t.hy - 15)}Q${cx} ${R(t.hy - 8)} ${R(cx + t.hw)} ${R(t.hy - 15)}L${R(cx + t.hw - 1)} ${R(t.hy)}Q${cx} ${R(t.hy + 6)} ${R(cx - t.hw + 1)} ${R(t.hy)}Z" fill="${soft(c)}"/>`
-        + cloth(`M${R(cx - 44)} ${R(y(.425))}H${R(cx + 44)}L${R(cx + 60)} ${R(y(.485))}V${R(t.hy - 15)}H${R(cx - 60)}V${R(y(.485))}Z`, c, 'shV')
+        + (o.zip ? line(`M${cx} ${R(k + 40)}V${R(t.hy + 3)}`, edge(c), 5) + line(`M${cx} ${R(k + 40)}V${R(t.hy + 3)}`, '#c9ccd1', 2.2, 'stroke-dasharray="2 2"') + line(`M${R(cx - 60)} ${R(y(.43))}l-10 36M${R(cx + 60)} ${R(y(.43))}l10 36`, edge(c), 2.6) : cloth(`M${R(cx - 44)} ${R(y(.425))}H${R(cx + 44)}L${R(cx + 60)} ${R(y(.485))}V${R(t.hy - 15)}H${R(cx - 60)}V${R(y(.485))}Z`, c, 'shV'))
         + cloth(`M${R(cx - n - 7)} ${R(k - 9)}C${R(cx - n - 30)} ${R(k + 14)} ${R(cx - 38)} ${R(k + 40)} ${cx} ${R(k + 48)}C${R(cx + 38)} ${R(k + 40)} ${R(cx + n + 30)} ${R(k + 14)} ${R(cx + n + 7)} ${R(k - 9)}C${R(cx + n + 2)} ${R(k + 14)} ${R(cx + 15)} ${R(k + 25)} ${cx} ${R(k + 27)}C${R(cx - 15)} ${R(k + 25)} ${R(cx - n - 2)} ${R(k + 14)} ${R(cx - n - 7)} ${R(k - 9)}Z`, c)
         + line(`M${cx - 14} ${R(k + 40)}q-3 26 0 ${o.s}M${cx + 14} ${R(k + 40)}q4 24 1 ${o.s + 8}`, dark(c) ? '#d8d8da' : shade(c, -.35), 2.6);
     },
@@ -150,17 +192,18 @@
         + [.4, .455].map(q => `<circle cx="${cx + 44}" cy="${R(y(q))}" r="4.2" fill="${edge(c)}"/>`).join('');
     },
     _puff(G, c, o) {
-      const { cx, y } = G, t = torso(G, { ease: o.e, hem: .545, neck: 9, up: 6, drop: o.e * .34, box: .9 });
-      const q = []; for (let v = .235; v < .53; v += o.g) q.push(v);
-      return sleeves(G, c, 1, o.e * .9, 9, (s, e, P) => {
+      const { cx, y } = G, t = torso(G, { ease: o.e, hem: o.hem || .545, neck: 9, up: 6, drop: o.bare ? -G.arm * .1 : o.e * .34, box: .9 });
+      const q = []; for (let v = .235; v < (o.hem || .545) - .015; v += o.g) q.push(v);
+      return (o.bare ? '' : sleeves(G, c, 1, o.e * .9, 9, (s, e, P) => {
         let r = ''; for (let i = 0; i < P.length - 1; i++) for (const f of [.35, .85]) { const a = P[i], b = P[i + 1], x = a[0] + (b[0] - a[0]) * f, yy = a[1] + (b[1] - a[1]) * f, w = (a[2] + (b[2] - a[2]) * f) * .47; r += `M${R(x - w)} ${R(yy)}Q${R(x)} ${R(yy + 9)} ${R(x + w)} ${R(yy)}`; }
         return line(r, edge(c), 1.8);
-      }) + [-1, 1].map(s => cloth(panel(G, t, s, 25, 31), c, 'shL')
-        + line(q.map(v => `M${R(cx + s * (26 + (v - .22) * 16))} ${R(y(v))}Q${R(cx + s * 70)} ${R(y(v) + 13)} ${R(cx + s * (t.S - (v < .27 ? 10 : 6)))} ${R(y(v) - 2)}`).join(''), edge(c), 1.9)
+      })) + [-1, 1].map(s => cloth(panel(G, t, s, 25, 31), c, 'shL')
+        + line(q.map(v => `M${R(cx + s * (26 + (v - .22) * 16))} ${R(y(v))}Q${R(cx + s * 70)} ${R(y(v) + 13)} ${R(cx + s * (v > .45 ? t.hw - 2 : t.S - (v < .27 ? 10 : 6)))} ${R(y(v) - 2)}`).join(''), edge(c), 1.9)
         + line(q.map(v => `M${R(cx + s * 38)} ${R(y(v) + 13)}Q${R(cx + s * 66)} ${R(y(v) + 21)} ${R(cx + s * (t.S - 24))} ${R(y(v) + 11)}`).join(''), shade(c, dark(c) ? .2 : .4), 3.4, 'opacity=".5"')
         + cloth(`M${R(cx + s * (t.nw - 4))} ${R(t.ny - 24)}C${R(cx + s * (t.nw + 22))} ${R(t.ny - 18)} ${R(cx + s * (t.nw + 28))} ${R(t.ny + 14)} ${R(cx + s * 44)} ${R(t.ny + 46)}Q${R(cx + s * 32)} ${R(t.ny + 52)} ${R(cx + s * 24)} ${R(t.ny + 46)}Q${R(cx + s * 26)} ${R(t.ny + 8)} ${R(cx + s * (t.nw - 4))} ${R(t.ny - 24)}Z`, c, 'shV')).join('');
     },
     puffer(G, c) { return D._puff(G, c, { e: 36, g: .062 }); },
+    longpuffer(G, c) { return D._puff(G, c, { e: 34, g: .062, hem: .7 }); },
     lightpuffer(G, c) { return D._puff(G, c, { e: 20, g: .037 }); },
 
     _legs(G, c, o) {
@@ -176,6 +219,10 @@
     jeans(G, c) {
       const { y } = G;
       return D._legs(G, c, { e: 8, k: -4, w: 0, to: .952, out: G => G.Hp * .98 + 3, inn: () => 17, extra: (s, x, o, i, e) => line(`M${R(x(G.Hp - 4))} ${R(y(.43))}q${-s * 16} 22 ${-s * 32} 14`, edge(c)) + line(`M${R(o[4][0] - s * 2)} ${R(e - 13)}L${R(i[0][0] + s * 2)} ${R(e - 11)}`, edge(c)) + line(`M${R(x(24))} ${R(y(.72))}q${s * 16} 8 ${s * 30} 1M${R(x(22))} ${R(y(.745))}q${s * 14} 7 ${s * 26} 2`, soft(c), 2.2) + `<ellipse cx="${R(x(47))}" cy="${R(y(.62))}" rx="17" ry="58" fill="#fff" opacity=".09"/>` });
+    },
+    chinos(G, c) {
+      const { y } = G;
+      return D._legs(G, c, { e: 11, k: 5, w: 9, to: .955, low: 9, out: G => G.Hp + 1, inn: () => 17, extra: (s, x, o, i, e) => line(`M${R(x(60))} ${R(y(.42))}l${s * 6} 46`, edge(c), 1.7) + line(`M${R(o[4][0] - s * 2)} ${R(e - 12)}L${R(i[0][0] + s * 2)} ${R(e - 10)}`, soft(c), 1.6) + line(`M${R(x(26))} ${R(y(.72))}q${s * 18} 8 ${s * 32} 1`, soft(c), 2) });
     },
     trousers(G, c) {
       const { y } = G;
@@ -207,6 +254,20 @@
     leather(G, c) { return D._shoe(G, c, { h: 40, sole: '#2a2320', x: (X, y) => line(`M${X(-16)} ${R(y - 15)}Q${X(6)} ${R(y - 24)} ${X(27)} ${R(y - 14)}`, edge(c), 1.5) + `<ellipse cx="${X(12)}" cy="${R(y - 13)}" rx="7" ry="2.6" fill="#fff" opacity=".22"/>` }); },
     boots(G, c) { return D._shoe(G, c, { h: 88, sole: '#2a2320', x: (X, y) => line([0, 1, 2, 3, 4].map(i => `M${X(-6)} ${R(y - 72 + i * 11)}L${X(9)} ${R(y - 70 + i * 11)}`).join(''), edge(c), 2.2) }); },
 
+    slides(G, c) {
+      return [-1, 1].map(s => {
+        const x = G.cx + s * (G.Hp * .5 + 8), y = G.y(1) - 2, X = v => R(x + s * v * 1.22);
+        const st = (a, b) => cloth(`M${X(a)} ${R(y - 7)}Q${X(a + 1)} ${R(y - 27)} ${X((a + b) / 2)} ${R(y - 28)}Q${X(b + 1)} ${R(y - 25)} ${X(b + 2)} ${R(y - 7)}Z`, c, 'shL') + `<rect x="${R(x + s * (a + b) * .61 - 3)}" y="${R(y - 21)}" width="6" height="6" rx="1.5" fill="none" stroke="#c9ccd1" stroke-width="1.8"/>`;
+        return `<path d="M${X(-13)} ${R(y - 34)}C${X(-19)} ${R(y - 22)} ${X(-18)} ${R(y - 10)} ${X(-15)} ${R(y - 6)}H${X(28)}C${X(31)} ${R(y - 16)} ${X(20)} ${R(y - 20)} ${X(13)} ${R(y - 34)}Z" fill="${FOOT}"/><path d="M${X(-20)} ${R(y - 9)}Q${X(5)} ${R(y - 4)} ${X(32)} ${R(y - 9)}L${X(32)} ${R(y)}Q${X(5)} ${R(y + 6)} ${X(-20)} ${R(y)}Z" fill="#8a6a48"/>` + st(-4, 8) + st(11, 22);
+      }).join('');
+    },
+    belt(G, c) {
+      const { cx, y } = G, w = G.Wa + 7, t = y(.404);
+      return cloth(`M${R(cx - w)} ${R(t)}Q${cx} ${R(t + 9)} ${R(cx + w)} ${R(t)}V${R(t + 13)}Q${cx} ${R(t + 22)} ${R(cx - w)} ${R(t + 13)}Z`, c) + `<rect x="${cx - 11}" y="${R(t + 1)}" width="22" height="18" rx="3" fill="none" stroke="#c9ccd1" stroke-width="3.2"/>`;
+    },
+    socks(G, c) {
+      return [-1, 1].map(s => { const y = G.y(1) - 2, X = v => R(G.cx + s * (G.Hp * .5 + 8 + v)); return cloth(`M${X(-13)} ${R(y - 104)}H${X(13)}L${X(13)} ${R(y - 38)}C${X(18)} ${R(y - 24)} ${X(40)} ${R(y - 24)} ${X(39)} ${R(y - 8)}Q${X(37)} ${R(y)} ${X(24)} ${R(y)}H${X(-6)}Q${X(-17)} ${R(y - 2)} ${X(-15)} ${R(y - 22)}Z`, c, 'shL') + line(`M${X(-12)} ${R(y - 90)}H${X(12)}M${X(-14)} ${R(y - 20)}Q${X(-4)} ${R(y - 20)} ${X(-3)} ${R(y - 2)}`, edge(c), 1.6); }).join('');
+    },
     necklace(G, c) {
       const { cx, y } = G, n = G.neck, k = y(.158), m = dark(c) ? c : shade(c, -.12);
       return line(`M${R(cx - n - 3)} ${R(k)}C${R(cx - n + 2)} ${R(k + 34)} ${cx - 12} ${R(k + 52)} ${cx} ${R(k + 56)}C${cx + 12} ${R(k + 52)} ${R(cx + n - 2)} ${R(k + 34)} ${R(cx + n + 3)} ${R(k)}`, 'rgba(0,0,0,.28)', 4) + line(`M${R(cx - n - 3)} ${R(k)}C${R(cx - n + 2)} ${R(k + 34)} ${cx - 12} ${R(k + 52)} ${cx} ${R(k + 56)}C${cx + 12} ${R(k + 52)} ${R(cx + n - 2)} ${R(k + 34)} ${R(cx + n + 3)} ${R(k)}`, c, 2.6, 'stroke-dasharray="4 1.4"')
@@ -259,11 +320,11 @@
   W._collar = (G, c, n, k) => [-1, 1].map(s => { const x = v => R(G.cx + s * v); return cloth(`M${x(n - 1)} ${R(k - 13)}Q${x(n + 9)} ${R(k + 3)} ${x(n + 7)} ${R(k + 20)}L${x(24)} ${R(k + 43)}L${x(2)} ${R(k + 25)}Q${x(n - 8)} ${R(k + 11)} ${x(n - 1)} ${R(k - 13)}Z`, c, 'shV'); }).join('');
   W._lapel = (G, c, t, s, to, w) => { const x = v => R(G.cx + s * v), k = t.ny; return cloth(`M${x(t.nw - 1)} ${R(k - 11)}C${x(t.nw + 16)} ${R(k + 4)} ${x(w - 12)} ${R(k + 26)} ${x(w - 9)} ${R(k + 42)}L${x(w - 16)} ${R(k + 52)}L${x(w)} ${R(k + 60)}Q${x(46)} ${R(G.y(.32))} ${x(23)} ${R(G.y(to))}Q${x(19)} ${R(G.y(.24))} ${x(t.nw - 1)} ${R(k - 11)}Z`, c, 'shV'); };
 
-  function skin(G, c, bare) {
+  function skin(G, c, bare, sock) {
     const { cx, y } = G, l = shade(c, -.14);
     const hand = s => { const P = arm(G, s, 1), e = P[4], X = v => R(e[0] + s * v), Y = v => R(e[1] + v), w = e[2] / 2; return `<path d="M${X(-w)} ${Y(-3)}C${X(-w - 4)} ${Y(12)} ${X(-w - 7)} ${Y(20)} ${X(-w - 5)} ${Y(33)}Q${X(-w - 2)} ${Y(39)} ${X(-w + 2)} ${Y(30)}C${X(-w + 2)} ${Y(42)} ${X(-w + 3)} ${Y(53)} ${X(0)} ${Y(56)}C${X(w - 1)} ${Y(57)} ${X(w + 5)} ${Y(42)} ${X(w + 3)} ${Y(24)}Q${X(w + 1)} ${Y(8)} ${X(w)} ${Y(-3)}Z" fill="${c}"/>` + line(`M${X(-1)} ${Y(36)}L${X(0)} ${Y(52)}M${X(4)} ${Y(34)}L${X(5)} ${Y(48)}`, l, 1.3); };
     let o = [-1, 1].map(s => `<path d="${tube(arm(G, s, 1))}" fill="${c}"/>` + hand(s)).join('');
-    o += [-1, 1].map(s => { const x = G.Hp * .5; return `<path d="${tube([[cx + s * x, y(.45), G.leg * 1.02], [cx + s * (x + 2), y(.56), G.leg * .98], [cx + s * (x + 5), y(.66), G.leg * .8], [cx + s * (x + 6), y(.73), G.leg * .62], [cx + s * (x + 7), y(.8), G.leg * .62], [cx + s * (x + 8), y(.9), G.leg * .4], [cx + s * (x + 9), y(.975), G.leg * .36]])}" fill="${c}"/>` + (bare ? line(`M${R(cx + s * (x - 9))} ${R(y(.735))}q${s * 14} 9 ${s * 27} 1`, l, 2) + `<path d="${tube([[cx + s * (x + 7.6), y(.905), G.leg * .44], [cx + s * (x + 9), y(.975), G.leg * .42]])}" fill="#f1f1ef"/>` : ''); }).join('');
+    o += [-1, 1].map(s => { const x = G.Hp * .5; return `<path d="${tube([[cx + s * x, y(.45), G.leg * 1.02], [cx + s * (x + 2), y(.56), G.leg * .98], [cx + s * (x + 5), y(.66), G.leg * .8], [cx + s * (x + 6), y(.73), G.leg * .62], [cx + s * (x + 7), y(.8), G.leg * .62], [cx + s * (x + 8), y(.9), G.leg * .4], [cx + s * (x + 9), y(.975), G.leg * .36]])}" fill="${c}"/>` + (bare ? line(`M${R(cx + s * (x - 9))} ${R(y(.735))}q${s * 14} 9 ${s * 27} 1`, l, 2) + `<path d="${tube([[cx + s * (x + 7.6), y(.905), G.leg * .44], [cx + s * (x + 9), y(.975), G.leg * .42]])}" fill="${sock}"/>`.repeat(sock ? 1 : 0) : ''); }).join('');
     return o;
   }
   function head(G, c, hat) {
@@ -281,19 +342,20 @@
   W.figure = (list, p, o = {}) => {
     const G = geom(p), c = SKIN[p.skin] || SKIN[1], by = t => list.find(i => i.type === t), slot = s => list.find(i => T[i.type].slot === s);
     const base = slot('base'), mid = slot('mid'), outer = slot('outer'), bot = slot('bottom'), inner = slot('inner'), shoes = slot('shoes');
-    const full = base && T[base.type].full, H = head(G, c, by('cap')), dr = i => i ? D[i.type](G, i.color) : '';
-    const bulk = outer ? ({ puffer: 34, coat: 26, lightpuffer: 22 }[outer.type] || 20) : mid ? 18 : 12;
+    const full = base && T[base.type].full, H = head(G, c, by('cap')), dr = i => i ? draw(G, i) : '';
+    FOOT = c;
+    const bulk = outer ? ({ puffer: 34, longpuffer: 32, coat: 26, lightpuffer: 22, gilet: 20 }[outer.type] || 20) : mid ? 18 : 12;
     let s = by('backpack') ? D._pack(G, by('backpack').color) : '';
-    s += H.back + skin(G, c, !bot || ['shorts', 'skirt'].includes(bot.type)) + H.neck;
+    s += H.back + skin(G, c, !bot || ['shorts', 'skirt'].includes(bot.type), by('socks')?.color || (shoes?.type === 'slides' ? '' : '#f1f1ef')) + H.neck;
     if (inner && (!bot || bot.type === 'shorts')) s += dr(inner);
     s += dr(shoes) + dr(bot);
     if (!bot && !full && !inner) s += D.shorts(G, '#c3c5c8');
     if (!base && !mid) s += `<path d="${torso(G, { ease: 2, hem: .45, neck: 10, scoop: 20 }).d}" fill="#e4e5e7"/>`;
-    s += dr(base);
+    s += dr(by('belt')) + dr(base);
     if (by('necklace') && !mid) s += dr(by('necklace'));
     if (by('tie')) s += dr(by('tie'));
     s += dr(mid);
-    if (mid && base && base.type === 'shirt') { const t = torso(G, { ease: 14, hem: .535, neck: 5, scoop: 16 }); s += (mid.type === 'knit' ? W._collar(G, base.color, t.nw, t.ny - 3) : ''); }
+    if (mid && base && ['shirt', 'polo', 'longpolo'].includes(base.type)) { const t = torso(G, { ease: 14, hem: .535, neck: 5, scoop: 16 }); s += (['knit', 'cardigan'].includes(mid.type) ? W._collar(G, base.color, t.nw, t.ny - 3) : ''); }
     if (by('necklace') && mid) s += dr(by('necklace'));
     s += dr(outer);
     if (by('scarf')) s += dr(by('scarf'));
@@ -307,10 +369,10 @@
   // 单品小图：同一套画法，只画这一件并裁切
   const P0 = { height: 180, weight: 72, body: 'n', skin: 1 };
   const BOX = { base: [70, 150, 260, 350], mid: [60, 150, 280, 350], outer: [52, 140, 296, 370], bottom: [90, 370, 220, 490], inner: [90, 370, 220, 490], shoes: [100, 780, 200, 95] };
-  const XBOX = { coat: [40, 140, 320, 510], dress: [50, 150, 300, 510], shorts: [85, 365, 230, 250], skirt: [70, 365, 260, 260], boots: [100, 745, 200, 140], headphones: [135, 40, 130, 105], cap: [138, 42, 124, 70], glasses: [150, 85, 100, 40], necklace: [150, 168, 100, 90], tie: [130, 180, 140, 250], scarf: [125, 150, 150, 260], crossbody: [120, 180, 210, 280], tote: [225, 465, 130, 175], watch: [79, 421, 60, 60], backpack: [95, 150, 210, 260] };
+  const XBOX = { longpuffer: [40, 130, 320, 510], coat: [40, 140, 320, 510], dress: [50, 150, 300, 510], shorts: [85, 365, 230, 250], skirt: [70, 365, 260, 260], boots: [100, 745, 200, 140], headphones: [135, 40, 130, 105], cap: [138, 42, 124, 70], glasses: [150, 85, 100, 40], necklace: [150, 168, 100, 90], tie: [130, 180, 140, 250], scarf: [125, 150, 150, 260], crossbody: [120, 180, 210, 280], tote: [225, 465, 130, 175], watch: [79, 421, 60, 60], backpack: [95, 150, 210, 260], belt: [115, 340, 170, 80], socks: [90, 745, 220, 130], chinos: [90, 370, 220, 490] };
   W.icon = i => {
     const G = geom(P0), b = XBOX[i.type] || BOX[T[i.type].slot];
-    const s = i.type === 'backpack' ? D._pack(G, i.color) + D.backpack(G, i.color) : (T[i.type].slot === 'outer' ? `<path d="${torso(G, { ease: 14, hem: i.type === 'coat' ? .71 : .5, neck: 8, scoop: 6 }).d}" fill="${shade(i.color, -.42)}"/>` : '') + D[i.type](G, i.color);
+    const s = i.type === 'backpack' ? D._pack(G, i.color) + D.backpack(G, i.color) : (T[i.type].slot === 'outer' ? `<path d="${torso(G, { ease: 14, hem: ['coat', 'longpuffer'].includes(i.type) ? .69 : .5, neck: 8, scoop: 6 }).d}" fill="${shade(i.color, -.42)}"/>` : '') + draw(G, i);
     return `<svg viewBox="${b.join(' ')}" class="ico" aria-hidden="true">${s}</svg>`;
   };
 })(globalThis);
